@@ -1,0 +1,43 @@
+name: Daily activity
+
+on:
+  schedule:
+    # Runs every day at 04:30 UTC (10:00 IST). Change if you like.
+    - cron: "30 4 * * *"
+  workflow_dispatch: # lets you trigger it manually from the Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  commit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make today's commits
+        env:
+          # Commits must be authored with an email linked to your account to count.
+          # This GitHub "noreply" address is linked automatically and keeps your real email private.
+          GIT_NAME: ${{ github.repository_owner }}
+          GIT_EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
+          MIN_COMMITS: "1"
+          MAX_COMMITS: "4"
+        run: |
+          git config user.name  "$GIT_NAME"
+          git config user.email "$GIT_EMAIL"
+
+          today=$(date -u +%Y-%m-%d)
+          month=$(date -u +%Y-%m)
+          file="logs/$month.md"
+          mkdir -p logs
+
+          # Random count between MIN and MAX so the squares vary in shade.
+          n=$(( MIN_COMMITS + RANDOM % (MAX_COMMITS - MIN_COMMITS + 1) ))
+          for i in $(seq 1 "$n"); do
+            echo "- $today $(date -u +%H:%M:%S) entry $i" >> "$file"
+            git add "$file"
+            git commit -m "log: $today ($i/$n)"
+          done
+
+          git push
