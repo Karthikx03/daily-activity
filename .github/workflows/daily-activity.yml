@@ -2,12 +2,23 @@ name: Daily activity
 
 on:
   schedule:
-    # Runs every day at 04:30 UTC (10:00 IST). Change if you like.
-    - cron: "30 4 * * *"
-  workflow_dispatch: # lets you trigger it manually from the Actions tab
+    # GitHub often delays or drops scheduled runs, so try 6 times a day.
+    # The first run that succeeds each (UTC) day commits; the rest skip.
+    # Odd minutes avoid the busy top-of-hour slot.
+    - cron: "17 1 * * *"
+    - cron: "17 5 * * *"
+    - cron: "17 9 * * *"
+    - cron: "17 13 * * *"
+    - cron: "17 17 * * *"
+    - cron: "47 21 * * *"
+  workflow_dispatch: # manual run from the Actions tab
 
 permissions:
   contents: write
+
+concurrency:
+  group: daily-activity
+  cancel-in-progress: false
 
 jobs:
   commit:
@@ -15,9 +26,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Make today's commits
+      - name: Make today's commits (once per day)
         env:
-          # Commits must be authored with an email linked to your account to count.
+          # Commits must use an email linked to your account to count.
           # This GitHub "noreply" address is linked automatically and keeps your real email private.
           GIT_NAME: ${{ github.repository_owner }}
           GIT_EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
@@ -28,11 +39,14 @@ jobs:
           git config user.email "$GIT_EMAIL"
 
           today=$(date -u +%Y-%m-%d)
-          month=$(date -u +%Y-%m)
-          file="logs/$month.md"
+          file="logs/$(date -u +%Y-%m).md"
           mkdir -p logs
 
-          # Random count between MIN and MAX so the squares vary in shade.
+          if [ -f "$file" ] && grep -q "^- $today " "$file"; then
+            echo "Already committed for $today (UTC). Nothing to do."
+            exit 0
+          fi
+
           n=$(( MIN_COMMITS + RANDOM % (MAX_COMMITS - MIN_COMMITS + 1) ))
           for i in $(seq 1 "$n"); do
             echo "- $today $(date -u +%H:%M:%S) entry $i" >> "$file"
@@ -40,4 +54,9 @@ jobs:
             git commit -m "log: $today ($i/$n)"
           done
 
-          git push
+          # Retry the push in case another run pushed first.
+          for attempt in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 10
+          done
+          exit 1
